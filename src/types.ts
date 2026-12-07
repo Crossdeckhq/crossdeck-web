@@ -68,12 +68,13 @@ export interface HeartbeatResponse {
 }
 
 /**
- * Configuration for Crossdeck.init. Three fields are mandatory —
- * `appId`, `publicKey`, and `environment` — per NorthStar §11.1.
+ * Configuration for Crossdeck.init. Only `publicKey` is required.
  *
- * The pair of (appId, environment) is what we put on the wire envelope
- * (NorthStar §13.1) so the backend can correlate events against the
- * specific app surface and refuse mismatched env declarations loudly.
+ * The publishable key alone is enough: the backend resolves every
+ * key to its project, app and environment on each request. `appId` and
+ * `environment` are optional (v1.15.0+) — when passed they go on the wire
+ * envelope (NorthStar §13.1) and the environment is still checked against
+ * the key prefix so a mismatch fails loudly.
  */
 /**
  * Config for the opt-in Crossdeck Consent widget (see `consentBanner`).
@@ -104,27 +105,28 @@ export interface ConsentBannerInit {
 
 export interface CrossdeckOptions {
   /**
-   * Your Crossdeck App ID (e.g. "app_web_xxx"). Required.
+   * Your Crossdeck App ID (e.g. "app_web_xxx"). Optional since v1.15.0.
    *
-   * Issued in the dashboard when you create an app. Goes on the wire
-   * envelope so the backend correlates events with the specific app
-   * surface — useful when one project has multiple apps (web + iOS +
-   * Android) sharing the same publishable key family.
+   * The publishable key already carries it — the backend resolves
+   * the key to its project and app on every request — so you can leave this
+   * out. When passed it rides on the wire envelope as an informational hint
+   * (the server logs a disagreement but always trusts the key). When omitted,
+   * the SDK learns it from the first heartbeat for debug output.
    */
-  appId: string;
+  appId?: string;
   /** Your Crossdeck publishable key (cd_pub_…). Required. */
   publicKey: string;
   /**
-   * Explicit environment declaration. Required.
-   *
-   * Must match the publishable key's prefix:
+   * Environment declaration. Optional since v1.15.0 — inferred from the
+   * publishable key's prefix when omitted:
    *   cd_pub_test_…  → "sandbox"
    *   cd_pub_live_…  → "production"
    *
-   * Mismatch is rejected at init time so a typo'd key can't silently
-   * route prod telemetry into sandbox dashboards.
+   * If you pass it, it must match the key's prefix. A mismatch is rejected
+   * at init time so a typo'd key can't silently route prod telemetry into
+   * sandbox dashboards.
    */
-  environment: Environment;
+  environment?: Environment;
   /**
    * Crossdeck Consent — the light switch.
    *

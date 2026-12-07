@@ -1,5 +1,35 @@
 # Changelog
 
+## [1.15.0] - 2026-12-07
+
+### Added
+
+- **One-line install.** A new script-tag build, `dist/c.js`, served from
+  `https://cross-deck.com/c.js`. Paste one line into your page's `<head>`:
+
+  ```html
+  <script async src="https://cross-deck.com/c.js" data-key="cd_pub_live_…"></script>
+  ```
+
+  It reads your publishable key from `data-key` and starts the same automatic capture as
+  `Crossdeck.init()` (page views, sessions, clicks, errors, web vitals, and an anonymous
+  visitor id that holds across pages). Optional `data-app-id`, `data-environment`,
+  `data-app-version`, `data-cookie-domain`, `data-debug`, `data-respect-dnt` and
+  `data-auto-track="false"` map to the existing init options. After load,
+  `window.Crossdeck` is the SDK; code that may run first can queue a callback with
+  `(window.crossdeckQueue = window.crossdeckQueue || []).push(function (cd) { … })`.
+  A version-pinned copy is served at `https://cross-deck.com/c/1.15.0.js`.
+
+### Changed
+
+- **`appId` and `environment` are now optional in `Crossdeck.init()`.** The publishable key
+  already tells the backend the project and platform (it is resolved on every request) and its prefix says
+  the environment (`cd_pub_live_` → production, `cd_pub_test_` → sandbox), so
+  `Crossdeck.init({ publicKey })` is enough. Existing `init({ appId, publicKey, environment })`
+  calls work unchanged, and an explicit `environment` that disagrees with the key prefix
+  still throws. With no `appId`, none is sent on the wire; the SDK learns it from the
+  heartbeat it already sends, so there is no extra request.
+
 ## [1.14.2] - 2026-09-03
 
 ### Changed

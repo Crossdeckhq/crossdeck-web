@@ -208,6 +208,10 @@ const BUDGETS = [
   { file: "vue.mjs", maxGzipKb: 61, label: "vue ESM" },
   // Widget externalised to the companion crossdeck-consent.umd.min.js.
   { file: "crossdeck.umd.min.js", maxGzipKb: 38, label: "UMD min" },
+  // c.js — the one-line install served from cross-deck.com (v1.15.0). Same
+  // SDK as the UMD plus the data-key boot; smaller than the UMD because it
+  // exposes only the client, so unused exports tree-shake out (31.6 KB).
+  { file: "c.js", maxGzipKb: 33, label: "c.js 1-line" },
 ];
 
 

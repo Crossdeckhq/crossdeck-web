@@ -5,11 +5,9 @@
  *
  *   import { Crossdeck } from "@cross-deck/web";
  *
- *   Crossdeck.init({
- *     appId: "app_web_xxx",
- *     publicKey: "cd_pub_live_…",
- *     environment: "production",
- *   });
+ *   // The publishable key is the only required value — appId and
+ *   // environment are optional (the key identifies the app and its env).
+ *   Crossdeck.init({ publicKey: "cd_pub_live_…" });
  *
  *   await Crossdeck.identify("user_847");
  *   const ents = await Crossdeck.getEntitlements();
@@ -135,8 +133,10 @@ interface InternalState {
       // the resolved options struct.
       | "cookieDomain"
       | "consentBanner"
+      | "appId"
     >
   > & {
+    appId: string | null;
     sdkVersion: string;
     autoTrack: AutoTrackConfig;
     appVersion: string | null;
@@ -176,9 +176,9 @@ export class CrossdeckClient {
    * is a no-op; calling with different options replaces the previous
    * configuration.
    *
-   * NorthStar §11.1: signature is `Crossdeck.init({ appId, publicKey,
-   * environment })`. The trio is validated up-front so a typo'd key or a
-   * mismatched env fails fast at boot rather than at first event-flush.
+   * NorthStar §11.1: `Crossdeck.init({ appId, publicKey, environment })`;
+   * since v1.15.0 only `publicKey` is required. Validated up-front so a
+   * typo'd key or a mismatched env fails fast at boot.
    */
   init(options: CrossdeckOptions): void {
     // Idempotent re-init: tear down listeners from any prior init()
@@ -216,14 +216,18 @@ export class CrossdeckClient {
         message: "Crossdeck.init requires a publishable key starting with cd_pub_.",
       });
     }
-    if (!options.appId) {
+    // appId + environment are optional (v1.15.0+): the key identifies the
+    // app server-side and its prefix gives the env. Passed values are checked.
+    if (options.appId !== undefined && typeof options.appId !== "string") {
       throw new CrossdeckError({
         type: "configuration_error",
         code: "missing_app_id",
-        message: "Crossdeck.init requires an appId. Find yours in the Crossdeck dashboard.",
+        message: "Crossdeck.init: appId must be a string, or left out.",
       });
     }
-    if (options.environment !== "production" && options.environment !== "sandbox") {
+    const keyEnv = inferEnvFromKey(options.publicKey);
+    const environment = options.environment ?? keyEnv;
+    if (environment !== "production" && environment !== "sandbox") {
       throw new CrossdeckError({
         type: "configuration_error",
         code: "invalid_environment",
@@ -233,12 +237,11 @@ export class CrossdeckClient {
     // Key prefix must match the declared environment, otherwise prod
     // telemetry could silently route into sandbox dashboards (or vice
     // versa). NorthStar §15 calls this out as a "fail loudly" condition.
-    const keyEnv = inferEnvFromKey(options.publicKey);
-    if (keyEnv && keyEnv !== options.environment) {
+    if (keyEnv && keyEnv !== environment) {
       throw new CrossdeckError({
         type: "configuration_error",
         code: "environment_mismatch",
-        message: `Crossdeck.init: environment "${options.environment}" disagrees with key prefix (${keyEnv}). Reconcile the publishable key with the environment declaration.`,
+        message: `Crossdeck.init: environment "${environment}" disagrees with key prefix (${keyEnv}). Reconcile the publishable key with the environment declaration.`,
       });
     }
 
@@ -259,9 +262,9 @@ export class CrossdeckClient {
     const persistIdentity = options.persistIdentity ?? true;
     const autoTrack = resolveAutoTrack(options.autoTrack);
     const opts: InternalState["options"] = {
-      appId: options.appId,
+      appId: options.appId || null,
       publicKey: options.publicKey,
-      environment: options.environment,
+      environment,
       baseUrl: options.baseUrl ?? DEFAULT_BASE_URL,
       persistIdentity,
       storagePrefix: options.storagePrefix ?? "crossdeck:",
@@ -481,7 +484,7 @@ export class CrossdeckClient {
       lastClientTime: null,
     };
 
-    debug.emit("sdk.configured", `Crossdeck connected to ${opts.appId} in ${opts.environment} mode.`, {
+    debug.emit("sdk.configured", `Crossdeck connected to ${opts.appId ?? "your app"} in ${opts.environment} mode.`, {
       appId: opts.appId,
       environment: opts.environment,
       sdkVersion: opts.sdkVersion,
@@ -1893,7 +1896,7 @@ export class CrossdeckClient {
     if (enabled) {
       s.debug.emit(
         "sdk.configured",
-        `Debug mode enabled for ${s.options.appId} in ${s.options.environment} mode.`,
+        `Debug mode enabled for ${s.options.appId ?? "your app"} in ${s.options.environment} mode.`,
         { appId: s.options.appId, environment: s.options.environment },
       );
     }
@@ -1906,6 +1909,10 @@ export class CrossdeckClient {
   async heartbeat(): Promise<HeartbeatResponse> {
     const s = this.requireStarted();
     const result = await s.http.request<HeartbeatResponse>("GET", "/sdk/heartbeat");
+    // No appId at init (v1.15.0+)? Learn it here — no extra request.
+    if (!s.options.appId && typeof result?.appId === "string" && result.appId) {
+      s.options.appId = result.appId;
+    }
     // Capture clock skew at the SAME instant on both sides. The
     // `serverTime` field is the only authoritative source the SDK has
     // for "what does the backend think the time is" — used in
@@ -2129,7 +2136,7 @@ export class CrossdeckClient {
         type: "configuration_error",
         code: "not_initialized",
         message:
-          "Call Crossdeck.init({ appId, publicKey, environment }) before any other method.",
+          "Call Crossdeck.init({ publicKey }) before any other method.",
       });
     }
     return this.state;

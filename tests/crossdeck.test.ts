@@ -68,15 +68,105 @@ describe("init", () => {
     ).toThrowError(CrossdeckError);
   });
 
-  it("requires appId", () => {
+  // v1.15.0 — the publishable key alone identifies the app. appId and
+  // environment are optional; the key prefix gives the environment.
+  it("boots from the publishable key alone (appId + environment optional)", () => {
     const c = new CrossdeckClient();
     expect(() =>
       c.init({
-        appId: "" as never,
-        publicKey: "cd_pub_test_001",
-        environment: "sandbox",
+        publicKey: "cd_pub_live_001",
+        storage: new MemoryStorage(),
+        autoHeartbeat: false,
+        disableContractAssertions: true,
       }),
+    ).not.toThrow();
+    expect(c.diagnostics().started).toBe(true);
+  });
+
+  it("infers the environment from the key prefix when it is omitted", async () => {
+    for (const [key, env] of [
+      ["cd_pub_live_001", "production"],
+      ["cd_pub_test_001", "sandbox"],
+    ] as const) {
+      const fetchSpy = vi
+        .fn()
+        .mockResolvedValue(jsonResponse(202, { object: "list", received: 1, env }));
+      globalThis.fetch = fetchSpy as unknown as typeof fetch;
+      const c = new CrossdeckClient();
+      c.init({
+        publicKey: key,
+        storage: new MemoryStorage(),
+        autoHeartbeat: false,
+        disableContractAssertions: true,
+        autoTrack: false,
+      });
+      c.track("probe");
+      await c.flush();
+      const body = JSON.parse(fetchSpy.mock.calls[0]![1].body as string);
+      expect(body.environment).toBe(env);
+      // No appId passed → none on the wire (the server derives it from the key).
+      expect("appId" in body).toBe(false);
+    }
+  });
+
+  it("an explicit environment still has to match the key prefix", () => {
+    const c = new CrossdeckClient();
+    expect(() =>
+      c.init({ publicKey: "cd_pub_test_001", environment: "production" }),
     ).toThrowError(CrossdeckError);
+  });
+
+  it("needs an environment when the key prefix does not say which", () => {
+    const c = new CrossdeckClient();
+    expect(() => c.init({ publicKey: "cd_pub_legacy001" })).toThrowError(CrossdeckError);
+    expect(() =>
+      c.init({
+        publicKey: "cd_pub_legacy001",
+        environment: "sandbox",
+        storage: new MemoryStorage(),
+        autoHeartbeat: false,
+        disableContractAssertions: true,
+      }),
+    ).not.toThrow();
+  });
+
+  it("rejects a non-string appId", () => {
+    const c = new CrossdeckClient();
+    expect(() =>
+      c.init({ appId: 42 as never, publicKey: "cd_pub_test_001" }),
+    ).toThrowError(CrossdeckError);
+  });
+
+  it("learns the appId from the heartbeat when init() was given none", async () => {
+    const fetchSpy = vi.fn().mockImplementation((url: string) =>
+      Promise.resolve(
+        String(url).includes("/sdk/heartbeat")
+          ? jsonResponse(200, {
+              object: "heartbeat",
+              ok: true,
+              projectId: "p",
+              appId: "app_web_from_key",
+              platform: "web",
+              env: "sandbox",
+              serverTime: Date.now(),
+            })
+          : jsonResponse(202, { object: "list", received: 1, env: "sandbox" }),
+      ),
+    );
+    globalThis.fetch = fetchSpy as unknown as typeof fetch;
+    const c = new CrossdeckClient();
+    c.init({
+      publicKey: "cd_pub_test_001",
+      storage: new MemoryStorage(),
+      autoHeartbeat: false,
+      disableContractAssertions: true,
+      autoTrack: false,
+    });
+    await c.heartbeat();
+    c.track("probe");
+    await c.flush();
+    const eventsCall = fetchSpy.mock.calls.find(([u]) => String(u).includes("/events"))!;
+    expect(JSON.parse(eventsCall[1].body as string).appId).toBe("app_web_from_key");
   });
 
   it("rejects environment mismatch with key prefix", () => {

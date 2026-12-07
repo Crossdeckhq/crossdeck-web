@@ -76,7 +76,12 @@ export interface QueuedEvent {
 }
 
 export interface BatchEnvelope {
-  appId: string;
+  /**
+   * Informational only — the server resolves the app from the publishable
+   * key. Null when init() was called without an appId and no heartbeat has
+   * named it yet; omitted from the wire in that case.
+   */
+  appId: string | null;
   environment: "production" | "sandbox";
   sdk: { name: string; version: string };
 }
@@ -321,7 +326,7 @@ export class EventQueue {
           // the wild?") — two questions, two fields, never conflated. The
           // backend refuses payloads with a missing/unknown envelopeVersion.
           envelopeVersion: 1,
-          appId: env.appId,
+          appId: env.appId ?? undefined,
           environment: env.environment,
           sdk: env.sdk,
           events: batch,

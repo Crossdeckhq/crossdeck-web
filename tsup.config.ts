@@ -1,4 +1,17 @@
+import { readFileSync } from "node:fs";
 import { defineConfig } from "tsup";
+
+const { version } = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as {
+  version: string;
+};
+
+// Shared by both IIFE builds that must not inline the consent widget.
+const externalizeConsent = {
+  name: "externalize-consent",
+  setup(build: { onResolve: (o: { filter: RegExp }, cb: () => { external: boolean }) => void }) {
+    build.onResolve({ filter: /^\.\/consent-(banner|coexistence)$/ }, () => ({ external: true }));
+  },
+};
 
 // Two-config build:
 //   - The npm package output (index / react / vue subpackages, ESM + CJS).
@@ -96,17 +109,29 @@ export default defineConfig([
     // blow the budget for every script-tag user. Externalise it: the
     // dynamic import fails harmlessly at runtime and the SDK falls back to
     // `window.CrossdeckConsent` from the companion bundle below.
-    esbuildPlugins: [
-      {
-        name: "externalize-consent",
-        setup(build) {
-          build.onResolve(
-            { filter: /^\.\/consent-(banner|coexistence)$/ },
-            () => ({ external: true }),
-          );
-        },
-      },
-    ],
+    esbuildPlugins: [externalizeConsent],
+  },
+  // ---------- c.js — the one-line install ----------
+  // Output: dist/c.js, served as https://cross-deck.com/c.js (latest) and
+  // https://cross-deck.com/c/<version>.js (pinned) by scripts/build-c-js.mjs:
+  //   <script async src="https://cross-deck.com/c.js" data-key="cd_pub_live_…"></script>
+  // Same SDK as the UMD bundle plus the data-key boot (src/cdn-boot.ts). No
+  // globalName: the boot sets window.Crossdeck itself. No sourcemap — the
+  // file is served as-is from the marketing site.
+  {
+    entry: { c: "src/cdn.ts" },
+    format: ["iife"],
+    outExtension() {
+      return { js: ".js" };
+    },
+    minify: true,
+    sourcemap: false,
+    clean: false,
+    splitting: false,
+    dts: false,
+    external: ["react", "vue"],
+    banner: { js: `/*! Crossdeck c.js v${version} | MIT | https://cross-deck.com/docs/quickstart-web/ */` },
+    esbuildPlugins: [externalizeConsent],
   },
   // ---------- IIFE consent companion ----------
   // Output: dist/crossdeck-consent.umd.min.js → `window.CrossdeckConsent`.
